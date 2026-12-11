@@ -11,6 +11,7 @@ import numpy as np
 from . import capture
 from .detect import _iou
 from .identify import Identificador, Palpite, caracteristica
+from .classificador import CAMINHO_PADRAO as MODELO_PETS, NENHUM, Classificador
 from .privacidade import desfocar_pessoas
 from .noturno import MemoriaTamanhos, area_relativa, eh_noturno, por_tamanho
 from .catalogo import cobertura
@@ -82,6 +83,9 @@ class Varredura:
         self.detector = detector
         self.pets = db.pets()
         self.ident = Identificador(self.pets, cfg["identificacao"]["pontuacao_minima"], cfg["identificacao"]["margem_minima"])
+        self.classif = Classificador.carregar(self.pets)
+        if self.classif:
+            print("[varredura] usando o modelo treinado modelos/pets_cls.pt para reconhecer os pets")
         self.atualizar_cores()
         self.fixas = []
         for i, c in enumerate(cfg["cameras"]):
@@ -184,6 +188,19 @@ class Varredura:
         self.atualizar_cores()
         i = self.cfg["identificacao"]
         self.ident = Identificador(self.pets, i["pontuacao_minima"], i["margem_minima"])
+        self.classif = Classificador.carregar(self.pets)
+
+    def _modelo_atualizado(self):
+        """Treinou de novo no Kaggle? Troca o modelo sem reiniciar o agente."""
+        try:
+            mtime = MODELO_PETS.stat().st_mtime if MODELO_PETS.exists() else None
+        except OSError:
+            return
+        atual = self.classif.versao if self.classif else None
+        if mtime != atual:
+            self.classif = Classificador.carregar(self.pets)
+            if self.classif:
+                print("[varredura] modelo treinado (re)carregado")
 
     def precisa_redescobrir(self) -> bool:
         if not self.cred:
@@ -323,13 +340,23 @@ class Varredura:
             return dets + extra_d, por_tamanho([d.caixa for d in dets], frame.shape, cid, self.pets, self.tamanhos) + extra_p
         usados: set[str] = set()
         dets_ok, palpites = [], []
+        self._modelo_atualizado()
+        lim = self.cfg.get("identificacao", {})
         for d in dets:
-            p = self.ident.palpite(caracteristica(frame, d.caixa), usados)
+            p = None
+            if self.classif:
+                rotulo, pet, prob = self.classif.classificar(frame, d.caixa)
+                if rotulo == NENHUM and prob >= lim.get("modelo_nenhum_minimo", 0.85):
+                    continue  # o modelo tem certeza que não é pet (brinquedo, almofada...)
+                if pet and pet["id"] not in usados and prob >= lim.get("modelo_minimo", 0.75):
+                    p = Palpite(pet["id"], pet["nome"], prob, "modelo")
+            if p is None:  # sem modelo ou sem certeza: cor do pelo, como antes
+                p = self.ident.palpite(caracteristica(frame, d.caixa), usados)
             if d.fraca and (area_relativa(d.caixa, frame.shape) > 0.05 or not (p.pet_id and p.pontuacao >= 0.6)):
                 continue  # brinquedo ou coisa parecida (urso de pelúcia grande na cama: grande demais e/ou cor diferente)
             if p.pet_id:
                 usados.add(p.pet_id)  # um pet aparece uma vez por quadro
-                if aprender and p.como == "cor" and len(self.pets) > 1:  # aprende o tamanho dele nesta câmera para usar à noite
+                if aprender and p.como in ("cor", "modelo") and len(self.pets) > 1:  # aprende o tamanho dele nesta câmera para usar à noite
                     self.tamanhos.atualizar(cid, p.pet_id, area_relativa(d.caixa, frame.shape))
             dets_ok.append(d)
             palpites.append(p)

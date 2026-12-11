@@ -11,3 +11,7 @@ __pycache__/
 agent/tamanhos.json
 agent/.env
 agent/camera.properties
+
+# treino no Kaggle
+agent/treino/
+agent/modelos/pets_cls*.pt

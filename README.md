@@ -45,3 +45,13 @@ Em Linux/Raspberry: `pip install -r requirements.txt` e `python -m pets_agent va
 - **Pessoas:** o agente acha pessoas nas câmeras (`detectar_pessoas`) e, se você cadastrar alguém na aba **Pessoas** com fotos do rosto, reconhece quem é (`reconhecer_pessoas`). O reconhecimento roda só no PC de casa (modelos YuNet + SFace do OpenCV, baixados na primeira vez); os vetores do rosto ficam numa tabela sem acesso pelo site. Cadastre só quem concordou. Câmeras no teto nem sempre pegam o rosto: nesses casos aparece só "Pessoa". **Privacidade:** nas imagens que saem do PC (site, histórico, fotos sob demanda) o corpo das pessoas fica pixelado e só a cabeça fica nítida (`proteger_pessoas`); se a proteção falhar, a imagem não é enviada.
 - **Avisos no celular:** em **Ajustes → Avisos neste aparelho**, ative e use **Enviar teste**. Marque **Avisar no celular quando encontrar** no pet ou na pessoa. O PC de casa envia o aviso (Web Push) quando o encontra num lugar novo, ou quando você toca em **Onde estão agora?**. A chave privada fica em `VAPID_PRIVATE_KEY` no `.env`; a pública já está no site.
 - **Frequência:** a varredura roda a cada 5 minutos (`intervalo_s: 300`) ou na hora, em **Onde estão agora?**.
+
+## Reconhecedor treinado no Kaggle (GPU grátis)
+
+O agente reconhece cada pet pela cor do pelo. Para ficar mais preciso, dá para treinar um modelo com as fotos já confirmadas no app (avistamentos marcados e correções) usando a GPU grátis do Kaggle:
+
+1. Crie a conta em kaggle.com e verifique o telefone (Settings > Phone verification). Sem isso a GPU fica desligada.
+2. Em Settings > API > **Create New Token**, salve o `kaggle.json` em `C:\Users\<você>\.kaggle\`.
+3. Rode `agent\windows\treinar.bat`. Ele monta as fotos, envia como dataset **privado**, treina no Kaggle (uns 10-20 min) e baixa o modelo para `agent\modelos\pets_cls.pt`.
+
+A varredura passa a usar o modelo sozinha (sem reiniciar). Quando ele não tem certeza (abaixo de 75%), volta para a cor do pelo. Ajustes em `config.yaml`, na seção `identificacao`: `modelo_minimo` (padrão 0.75) e `modelo_nenhum_minimo` (padrão 0.85, para descartar o que não é pet). Rode o treino de novo de tempos em tempos: cada correção no app vira exemplo novo.
