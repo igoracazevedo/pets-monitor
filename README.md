@@ -51,7 +51,7 @@ Em Linux/Raspberry: `pip install -r requirements.txt` e `python -m pets_agent va
 O agente reconhece cada pet pela cor do pelo. Para ficar mais preciso, dá para treinar um modelo com as fotos já confirmadas no app (avistamentos marcados e correções) usando a GPU grátis do Kaggle:
 
 1. Crie a conta em kaggle.com e verifique o telefone (Settings > Phone verification). Sem isso a GPU fica desligada.
-2. Em Settings > API > **Create New Token**, salve o `kaggle.json` em `C:\Users\<você>\.kaggle\`.
+2. Em Settings > API Tokens > **Generate New Token**, coloque no `agent\.env`: `KAGGLE_API_TOKEN=<token>` e `KAGGLE_USERNAME=<seu usuário>`.
 3. Rode `agent\windows\treinar.bat`. Ele monta as fotos, envia como dataset **privado**, treina no Kaggle (uns 10-20 min) e baixa o modelo para `agent\modelos\pets_cls.pt`.
 
 A varredura passa a usar o modelo sozinha (sem reiniciar). Quando ele não tem certeza (abaixo de 75%), volta para a cor do pelo. Ajustes em `config.yaml`, na seção `identificacao`: `modelo_minimo` (padrão 0.75) e `modelo_nenhum_minimo` (padrão 0.85, para descartar o que não é pet). Rode o treino de novo de tempos em tempos: cada correção no app vira exemplo novo.

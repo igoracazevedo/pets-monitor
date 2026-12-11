@@ -116,13 +116,28 @@ def _kaggle(*args: str) -> str:
 
 
 def _usuario_kaggle() -> str:
+    """Usuário do Kaggle: KAGGLE_USERNAME no .env, ou o kaggle.json antigo, ou o que a CLI informar com o token novo."""
+    import os
+
+    if os.environ.get("KAGGLE_USERNAME"):
+        return os.environ["KAGGLE_USERNAME"].strip()
     cfg = Path.home() / ".kaggle" / "kaggle.json"
-    if not cfg.exists():
-        raise SystemExit(
-            "Falta o token do Kaggle. No kaggle.com: Settings > API > Create New Token e salve o kaggle.json em "
-            f"{cfg.parent}"
-        )
-    return json.loads(cfg.read_text())["username"]
+    if cfg.exists():
+        return json.loads(cfg.read_text())["username"]
+    if os.environ.get("KAGGLE_API_TOKEN"):
+        try:
+            for linha in _kaggle("config", "view").splitlines():
+                if "username" in linha.lower() and ":" in linha:
+                    nome = linha.split(":", 1)[1].strip()
+                    if nome and nome.lower() != "none":
+                        return nome
+        except RuntimeError:
+            pass
+        raise SystemExit("Coloque também KAGGLE_USERNAME=<seu usuário do Kaggle> no arquivo agent\\.env")
+    raise SystemExit(
+        "Falta o token do Kaggle. Em kaggle.com > Settings > API Tokens > Generate New Token, "
+        "e coloque KAGGLE_API_TOKEN=<token> e KAGGLE_USERNAME=<usuário> no arquivo agent\\.env"
+    )
 
 
 def enviar_e_treinar(espera_min: int = 90) -> Path:

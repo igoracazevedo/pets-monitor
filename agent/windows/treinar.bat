@@ -2,7 +2,7 @@
 chcp 65001 >nul
 cd /d "%~dp0.."
 call .venv\Scripts\activate.bat
-pip install -q kaggle
+pip install -q -U kaggle
 echo === Treino do reconhecedor dos pets no Kaggle (GPU gratis) ===
 python -m pets_agent treinar %*
 echo.
