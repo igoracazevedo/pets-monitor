@@ -212,8 +212,13 @@ def cmd_treinar(args):
     if args.baixar:
         baixar()
         return
-    db = Supabase()
-    contagem = exportar(db)
+    # fotos exportadas há pouco (ex.: o envio falhou e você rodou de novo): reaproveita sem baixar tudo outra vez
+    marca = DATASET / "train"
+    if marca.exists() and time.time() - marca.stat().st_mtime < 6 * 3600 and not args.so_exportar:
+        contagem = {d.name: len(list(d.glob("*.jpg"))) + len(list((DATASET / "val" / d.name).glob("*.jpg"))) for d in marca.iterdir() if d.is_dir()}
+        print("Reaproveitando as fotos exportadas há pouco:", contagem)
+    else:
+        contagem = exportar(Supabase())
     pets = [c for c in contagem if c != NENHUM]
     if len(pets) < 2 or min(contagem[c] for c in pets) < 15:
         raise SystemExit("Poucas fotos confirmadas ainda (mínimo 15 por pet). Confirme mais avistamentos no app e tente de novo.")

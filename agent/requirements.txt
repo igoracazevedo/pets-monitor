@@ -6,3 +6,4 @@ pyyaml>=6.0
 python-dotenv>=1.0
 pywebpush
 kaggle>=1.8
+six
