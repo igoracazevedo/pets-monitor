@@ -140,8 +140,45 @@ def _usuario_kaggle() -> str:
     )
 
 
+ESTADO = PASTA / "ultimo_treino.json"
+
+
+def _acompanhar(user: str, slug: str, espera_min: int) -> Path:
+    """Espera o notebook terminar no Kaggle e baixa o modelo. Logo após o envio o Kaggle pode responder 404 por alguns minutos."""
+    fim = time.time() + espera_min * 60
+    falhas = 0
+    while time.time() < fim:
+        time.sleep(30)
+        try:
+            st = _kaggle("kernels", "status", f"{user}/{slug}").lower()
+            falhas = 0
+        except RuntimeError as e:
+            falhas += 1
+            if falhas > 20:
+                raise
+            print("   aguardando o Kaggle registrar o notebook...", str(e)[:80])
+            continue
+        print("  ", st.strip())
+        if "complete" in st:
+            ESTADO.unlink(missing_ok=True)
+            return baixar(user, slug)
+        if "error" in st or "cancel" in st:
+            ESTADO.unlink(missing_ok=True)
+            raise RuntimeError(f"O treino falhou no Kaggle: veja o log em https://www.kaggle.com/code/{user}/{slug}")
+    raise RuntimeError("O treino passou do tempo de espera; rode o treinar.bat de novo que ele só acompanha e baixa.")
+
+
 def enviar_e_treinar(espera_min: int = 90) -> Path:
     user = _usuario_kaggle()
+    # já tem um treino em andamento (ex.: a janela foi fechada): só acompanha
+    if ESTADO.exists():
+        try:
+            est = json.loads(ESTADO.read_text())
+            if time.time() - est["ts"] < 3 * 3600:
+                print(f"Acompanhando o treino já enviado: https://www.kaggle.com/code/{user}/{est['slug']}")
+                return _acompanhar(user, est["slug"], espera_min)
+        except (ValueError, KeyError):
+            pass
     # 1) dataset privado (cria na primeira vez, nova versão nas seguintes)
     meta = {"title": "Pets Monitor - fotos", "id": f"{user}/{SLUG_DATASET}", "licenses": [{"name": "other"}]}
     (DATASET / "dataset-metadata.json").write_text(json.dumps(meta))
@@ -159,36 +196,32 @@ def enviar_e_treinar(espera_min: int = 90) -> Path:
     pasta_k.mkdir(parents=True, exist_ok=True)
     shutil.copy(Path(__file__).with_name("kaggle_notebook.py"), pasta_k / "treino.py")
     (pasta_k / "kernel-metadata.json").write_text(json.dumps({
-        "id": f"{user}/{SLUG_KERNEL}", "title": "Pets Monitor treino", "code_file": "treino.py",
+        "id": f"{user}/{SLUG_KERNEL}", "title": SLUG_KERNEL, "code_file": "treino.py",
         "language": "python", "kernel_type": "script", "is_private": True,
         "enable_gpu": True, "enable_internet": True,
         "dataset_sources": [f"{user}/{SLUG_DATASET}"], "competition_sources": [], "kernel_sources": [],
     }))
     print("Iniciando o treino no Kaggle (GPU T4)...")
-    _kaggle("kernels", "push", "-p", str(pasta_k))
+    saida = _kaggle("kernels", "push", "-p", str(pasta_k))
+    print(saida.strip())
+    # o Kaggle pode trocar o endereço do notebook: usa o que ele devolveu
+    import re
+
+    m = re.search(r"kaggle\.com/code/[^/\s]+/([A-Za-z0-9_-]+)", saida)
+    slug = m.group(1) if m else SLUG_KERNEL
+    ESTADO.write_text(json.dumps({"slug": slug, "ts": time.time()}))
 
     # 3) espera terminar e baixa o modelo
-    fim = time.time() + espera_min * 60
-    while time.time() < fim:
-        time.sleep(30)
-        st = _kaggle("kernels", "status", f"{user}/{SLUG_KERNEL}").lower()
-        print("  ", st.strip())
-        if "complete" in st:
-            break
-        if "error" in st or "cancel" in st:
-            raise RuntimeError(f"O treino falhou no Kaggle: veja o log em kaggle.com/code/{user}/{SLUG_KERNEL}")
-    else:
-        raise RuntimeError("O treino passou do tempo de espera; rode de novo mais tarde só para baixar: python -m pets_agent treinar --baixar")
-    return baixar(user)
+    return _acompanhar(user, slug, espera_min)
 
 
-def baixar(user: str | None = None) -> Path:
+def baixar(user: str | None = None, slug: str = SLUG_KERNEL) -> Path:
     user = user or _usuario_kaggle()
     saida = PASTA / "saida"
     if saida.exists():
         shutil.rmtree(saida)
     saida.mkdir(parents=True)
-    _kaggle("kernels", "output", f"{user}/{SLUG_KERNEL}", "-p", str(saida))
+    _kaggle("kernels", "output", f"{user}/{slug}", "-p", str(saida))
     modelo = saida / "pets_cls.pt"
     if not modelo.exists():
         raise RuntimeError("O notebook terminou sem gerar pets_cls.pt; veja o log no Kaggle.")
