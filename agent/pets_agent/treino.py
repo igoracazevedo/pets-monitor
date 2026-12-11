@@ -204,6 +204,13 @@ def enviar_e_treinar(espera_min: int = 90) -> Path:
     print("Iniciando o treino no Kaggle (GPU T4)...")
     saida = _kaggle("kernels", "push", "-p", str(pasta_k))
     print(saida.strip())
+    if "error" in saida.lower():
+        if "too new" in saida.lower():
+            raise SystemExit(
+                "O Kaggle ainda não libera notebooks para contas recém-criadas. As fotos já estão lá; "
+                "tente de novo em alguns dias (o treinar.bat reaproveita tudo)."
+            )
+        raise SystemExit("O Kaggle recusou o notebook: " + saida.strip())
     # o Kaggle pode trocar o endereço do notebook: usa o que ele devolveu
     import re
 
